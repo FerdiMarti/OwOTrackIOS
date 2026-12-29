@@ -78,12 +78,17 @@ final class RelayClient: TrackingControl, ServerFinding, MotionSink {
 
     // MARK: TrackingControl, on the main thread
 
+    var magnetometerAvailable: Bool {
+        return motion.magnetometerCorrectionAvailable
+    }
+
     func start(ipAdress: String, port: String, magnetometer: Bool, connectUI: ConnectUI) {
         if active {
             return
         }
         self.connectUI = connectUI
-        self.magnetometer = magnetometer
+        let magnetometerAvailable = self.magnetometerAvailable
+        self.magnetometer = magnetometer && magnetometerAvailable
         active = true
         heardFromiPhone = false
         lostSince = nil
@@ -102,13 +107,16 @@ final class RelayClient: TrackingControl, ServerFinding, MotionSink {
         resetStats()
         logger.reset()
         logger.addEntry("Asking the iPhone to connect to \(ipAdress)")
-        let request = RelayStart(address: ipAdress, port: port, magnetometer: magnetometer,
-                                 mac: hardware.getPseudoMacAddress(), magnetometerAvailable: motion.magnetometerCorrectionAvailable)
+        if !magnetometerAvailable {
+            logger.addEntry("This watch has no magnetometer, it tracks without it")
+        }
+        let request = RelayStart(address: ipAdress, port: port, magnetometer: self.magnetometer,
+                                 mac: hardware.getPseudoMacAddress(), magnetometerAvailable: magnetometerAvailable)
         self.request = request
         hardware.preventAutoLock()
         hardware.startBackgroundUsage(target: nil)      //on the watch: the workout session, which keeps the app running with the wrist down
         hardware.startBatteryLevelMonitoring()
-        motion.startUpdates(sink: self, useMagn: magnetometer)
+        motion.startUpdates(sink: self, useMagn: self.magnetometer)
         send(.start(request))                           //wakes the iPhone app if it isn't running
         sendBattery()
         timers = [
@@ -284,8 +292,10 @@ final class RelayClient: TrackingControl, ServerFinding, MotionSink {
         }
     }
 
-    //the iPhone says how to measure (SlimeVR can switch the magnetometer), as a message and with every status
-    private func useMagnetometer(_ use: Bool) {
+    //the iPhone says how to measure (SlimeVR can switch the magnetometer), as a message and with every status.
+    //A watch without a magnetometer stays without, also if an older iPhone app asks for it
+    private func useMagnetometer(_ requested: Bool) {
+        let use = requested && magnetometerAvailable
         if use != magnetometer {
             magnetometer = use
             request?.magnetometer = use         //if the iPhone starts the session over, it keeps SlimeVR's choice

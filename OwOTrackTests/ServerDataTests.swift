@@ -118,6 +118,23 @@ extension OwOTrackTests {
             #expect(connection.packets.first { $0.type == 24 }?.payload == [sensor] + bytes(setting))
         }
 
+        @Test("without a magnetometer, SlimeVR switching it on is confirmed, but it stays off")
+        func setConfigFlagWithoutMagnetometer() async {
+            let motion = FakeMotion(magnetometerAvailable: false)
+            let (client, connection, service) = connectedClient(motion: motion)
+            defer { client.disconnectUDP(logIt: false) }
+            let ui = RecordingUI()
+            service.connectUI = ui
+            service.magnetometer = false        //as starting without a magnetometer leaves it
+            client.processReceivedData(data: slimeVRPacket(type: 25, number: 7, payload: [0] + bytes(UInt16(1)) + [1]), recursion: false)
+            #expect(await waitUntil { connection.packets.contains { $0.type == 24 } })
+            #expect(await waitUntil { connection.packets.contains { $0.type == 61 } })
+            #expect(connection.packets.last { $0.type == 61 }?.payload == [0, UInt8(ascii: "n")])
+            #expect(service.magnetometer == false)
+            #expect(motion.startModes.isEmpty)      //the readings don't restart
+            #expect(ui.magnetometerToggles.isEmpty)
+        }
+
         @Test("the old driver's overlay switches the magnetometer")
         func driverMagnetometerSwitch() async {
             let (client, _, service) = connectedClient()

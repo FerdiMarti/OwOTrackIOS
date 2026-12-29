@@ -73,6 +73,8 @@ final class ConnectionModel: ObservableObject, ConnectUI {
     @Published var ip: String
     @Published var port: String
     @Published var useMagnetometer: Bool
+    //false on a device without a magnetometer (Apple Watch Series 4): the switch stays off there
+    let magnetometerAvailable: Bool
     //the iPhone's volume buttons send resets (a switch in the advanced settings), also changed while tracking
     @Published var useVolumeButtons: Bool {
         didSet {
@@ -130,7 +132,8 @@ final class ConnectionModel: ObservableObject, ConnectUI {
         let defaults = UserDefaults.standard
         ip = defaults.string(forKey: IP_USERDEFAULTS_KEY) ?? ""         //empty: Connect searches the network for the server
         port = defaults.string(forKey: PORT_USERDEFAULTS_KEY) ?? "6969"
-        useMagnetometer = defaults.object(forKey: MAGNETOMETER_USERDEFAULTS_KEY) as? Bool ?? true
+        magnetometerAvailable = service.magnetometerAvailable
+        useMagnetometer = magnetometerAvailable && (defaults.object(forKey: MAGNETOMETER_USERDEFAULTS_KEY) as? Bool ?? true)
         useVolumeButtons = TrackingService.volumeButtonsEnabled
         ownServers = RecentServer.load(key: RECENT_SERVERS_USERDEFAULTS_KEY)
         pairedServers = RecentServer.load(key: PAIRED_RECENT_SERVERS_USERDEFAULTS_KEY)
@@ -366,7 +369,7 @@ final class ConnectionModel: ObservableObject, ConnectUI {
 
     //used if server triggers a change in magnetometer use
     func setMagnometerToggle(use: Bool) {
-        onMain { self.useMagnetometer = use }
+        onMain { self.useMagnetometer = use && self.magnetometerAvailable }
     }
 
     func updateLogs(text: String) {

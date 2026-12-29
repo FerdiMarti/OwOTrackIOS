@@ -139,6 +139,26 @@ extension OwOTrackTests {
             #expect(next.useMagnetometer == false)
         }
 
+        @Test("on a watch without a magnetometer the switch is off and stays off")
+        @MainActor
+        func noMagnetometer() async {
+            let saved = UserDefaults.standard.object(forKey: MAGNETOMETER_USERDEFAULTS_KEY)
+            defer { UserDefaults.standard.set(saved, forKey: MAGNETOMETER_USERDEFAULTS_KEY) }
+            UserDefaults.standard.set(true, forKey: MAGNETOMETER_USERDEFAULTS_KEY)      //on, as saved before the update
+            func watchModel(magnetometer: Bool) -> ConnectionModel {
+                return ConnectionModel(service: RelayClient(transport: LoopbackTransport.pair().watch, hardware: FakeWatchHardware(),
+                                                            motion: FakeMotion(magnetometerAvailable: magnetometer)), sharing: nil)
+            }
+            let model = watchModel(magnetometer: false)
+            #expect(model.magnetometerAvailable == false)
+            #expect(model.useMagnetometer == false)
+            model.setMagnometerToggle(use: true)        //an older iPhone app or the server asks for it
+            await pause(0.05)
+            #expect(model.useMagnetometer == false)
+            //a watch with one keeps the saved setting
+            #expect(watchModel(magnetometer: true).useMagnetometer == true)
+        }
+
         @Test("the iPhone and the watch show each other's recent servers: newest first, each once, at most 5")
         @MainActor
         func recentServersOfPairedDevice() async {

@@ -68,6 +68,29 @@ extension OwOTrackTests {
             }
         }
 
+        //Apple Watch Series 4: asked for the magnetometer, it got no orientation at all, only the acceleration
+        @Test("on a device without a magnetometer it stays off, and the driver is told so")
+        func noMagnetometer() async throws {
+            let server = FakeServer(mode: .oldDriver)
+            defer { server.stop() }
+            let motion = FakeMotion(magnetometerAvailable: false)
+            try await withTracking(port: server.port, motion: motion) { service, ui in
+                #expect(await waitUntil(5) { ui.lastState == "connected" })
+                //started with the magnetometer on (an older watch app, or the setting saved before): measures without it
+                #expect(await waitUntil { server.received(type: 61).last?.packet.payload == [0, UInt8(ascii: "n")] })
+                #expect(service.magnetometer == false)
+                #expect(motion.startModes == [false])
+                #expect(Logger.getInstance().get().contains("No magnetometer on this device"))
+                //the driver's overlay switches it on: it stays off, and the driver learns that, as from the Android app
+                server.sendRaw(driverPacket(type: 62, payload: littleEndianChar("y")))
+                #expect(await waitUntil { server.received(type: 61).count == 2 })
+                #expect(server.received(type: 61).last?.packet.payload == [0, UInt8(ascii: "n")])
+                #expect(service.magnetometer == false)
+                #expect(motion.startModes == [false])
+                #expect(ui.magnetometerToggles.isEmpty)
+            }
+        }
+
         @Test("its little-endian packets are read: the byte order is detected, vibrations arrive")
         func littleEndian() async throws {
             let server = FakeServer(mode: .oldDriver)

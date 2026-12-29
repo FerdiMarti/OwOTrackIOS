@@ -34,15 +34,24 @@ public class GyroHandler: MotionSource {
     var accelerometerAvailable = false
     var gyroAvailable = false
     var magnetometerAvailable = false
-    //whether the orientation can be corrected with the magnetometer (the mode "Use Magnetometer" switches on)
-    var magnetometerCorrectionAvailable = false
+
+    //whether the orientation can be corrected with the magnetometer (the mode the magnetometer switch turns on).
+    //Not on a device without a magnetometer, such as Apple Watch Series 4. Asked each time: Core Motion says
+    //a reference frame can also be unavailable for a while
+    var magnetometerCorrectionAvailable: Bool {
+        #if DEBUG
+        if ConnectionModel.screenshotAction != nil {
+            return true
+        }
+        #endif
+        return CMMotionManager.availableAttitudeReferenceFrames().contains(.xArbitraryCorrectedZVertical)
+    }
 
     private init() {
         motionAvailable = mmanager.isDeviceMotionAvailable
         accelerometerAvailable = mmanager.isAccelerometerAvailable
         gyroAvailable = mmanager.isGyroAvailable
         magnetometerAvailable = mmanager.isMagnetometerAvailable
-        magnetometerCorrectionAvailable = CMMotionManager.availableAttitudeReferenceFrames().contains(.xArbitraryCorrectedZVertical)
         #if DEBUG
         //App Store screenshots come from the simulator, which has no motion sensors: show them like on a real device
         if ConnectionModel.screenshotAction != nil {
@@ -68,26 +77,34 @@ public class GyroHandler: MotionSource {
         mmanager.deviceMotionUpdateInterval = interval
         mmanager.gyroUpdateInterval = interval
         mmanager.accelerometerUpdateInterval = interval
-        mmanager.startDeviceMotionUpdates(using: useMagn ? CMAttitudeReferenceFrame.xArbitraryCorrectedZVertical : CMAttitudeReferenceFrame.xArbitraryZVertical, to: sensorQueue, withHandler: { (MotionData, Error) in
+        //the corrected frame needs a magnetometer, and Core Motion leaves it to the app to only ask for an available frame.
+        //Asked for it anyway, Apple Watch Series 4 (no magnetometer) sent no orientation, only the acceleration, and the
+        //tracker didn't turn in SlimeVR
+        let frame: CMAttitudeReferenceFrame = useMagn && magnetometerCorrectionAvailable ? .xArbitraryCorrectedZVertical : .xArbitraryZVertical
+        let errors = SensorErrorLog()
+        mmanager.startDeviceMotionUpdates(using: frame, to: sensorQueue, withHandler: { (MotionData, error) in
             if let md = MotionData {
                 let quat = md.attitude.quaternion
                 let data = [Data(bigEndian: Float(quat.x)), Data(bigEndian: Float(quat.y)), Data(bigEndian: Float(quat.z)), Data(bigEndian: Float(quat.w))]
                 client.provideRot(rot: data)
             }
+            errors.report("orientation", error)
         })
-        mmanager.startGyroUpdates(to: sensorQueue, withHandler: { (gyroData, Error) in
+        mmanager.startGyroUpdates(to: sensorQueue, withHandler: { (gyroData, error) in
             if let gd = gyroData {
                 let rate = gd.rotationRate
                 let data = [Data(bigEndian: Float(rate.x)), Data(bigEndian: Float(rate.y)), Data(bigEndian: Float(rate.z))]
                 client.provideGyro(gyro: data)
             }
+            errors.report("gyroscope", error)
         })
-        mmanager.startAccelerometerUpdates(to: sensorQueue, withHandler: { (accelData, Error) in
+        mmanager.startAccelerometerUpdates(to: sensorQueue, withHandler: { (accelData, error) in
             if let ad = accelData {
                 let accel = ad.acceleration
                 let data = [Data(bigEndian: Float(accel.x)), Data(bigEndian: Float(accel.y)), Data(bigEndian: Float(accel.z))]
                 client.provideAccel(accel: data)
             }
+            errors.report("accelerometer", error)
         })
     }
     
@@ -102,5 +119,18 @@ public class GyroHandler: MotionSource {
             instance = GyroHandler()
         }
         return instance!
+    }
+}
+
+//logs the first error of each sensor per start: Core Motion can report one with every reading.
+//Used on the sensor queue only, which handles one update at a time
+private final class SensorErrorLog {
+    private var reported: Set<String> = []
+
+    func report(_ sensor: String, _ error: Error?) {
+        guard let error = error, reported.insert(sensor).inserted else {
+            return
+        }
+        Logger.getInstance().addEntry("Couldn't read the \(sensor): \(error.localizedDescription)")
     }
 }

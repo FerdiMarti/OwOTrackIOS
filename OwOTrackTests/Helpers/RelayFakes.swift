@@ -165,12 +165,17 @@ final class FakeWatchHardware: TrackerHardware {
     func stopBatteryLevelMonitoring() {}
 }
 
-//the watch's motion sensors: records how they were started, and emits readings when a test asks
+//motion sensors (the watch's, or the iPhone's): records how they were started, and emits readings when a test asks.
+//magnetometerAvailable: false is a device without a magnetometer, like Apple Watch Series 4
 final class FakeMotion: MotionSource {
-    let magnetometerCorrectionAvailable = true
+    let magnetometerCorrectionAvailable: Bool
     private let lock = NSLock()
     private var sink: MotionSink?
     private var modes: [Bool] = []
+
+    init(magnetometerAvailable: Bool = true) {
+        magnetometerCorrectionAvailable = magnetometerAvailable
+    }
 
     //the magnetometer setting of every start
     var startModes: [Bool] {
@@ -221,15 +226,18 @@ extension RelayClient.Timing {
 final class RelaySetup {
     let link = LoopbackTransport.pair()
     let watchHardware = FakeWatchHardware()
-    let watchMotion = FakeMotion()
+    let watchMotion: FakeMotion
     let watchUI = RecordingUI()
     let watchLog = Logger()
     let watch: RelayClient
     let host: RelayHost?
 
     //withHost: false is a watch without the iPhone app. finderCandidates: the addresses the iPhone searches for the watch,
-    //or finder: what the iPhone finds. connectionTiming: of the iPhone's connection to the server for the watch
-    init(withHost: Bool = true, finderCandidates: [String]? = nil, finder: ServerFinding? = nil, connectionTiming: ConnectionTiming = fastTiming) {
+    //or finder: what the iPhone finds. connectionTiming: of the iPhone's connection to the server for the watch.
+    //watchMagnetometer: false is a watch without a magnetometer (Series 4)
+    init(withHost: Bool = true, finderCandidates: [String]? = nil, finder: ServerFinding? = nil, connectionTiming: ConnectionTiming = fastTiming,
+         watchMagnetometer: Bool = true) {
+        watchMotion = FakeMotion(magnetometerAvailable: watchMagnetometer)
         watch = RelayClient(transport: link.watch, hardware: watchHardware, motion: watchMotion, logger: watchLog, timing: .fastTest)
         host = withHost ? RelayHost(transport: link.phone, device: StaticHardware(FakeHardware.self), connectionTiming: connectionTiming, timing: .fastTest,
                                     makeFinder: { mac in

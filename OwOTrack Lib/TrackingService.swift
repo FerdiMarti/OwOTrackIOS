@@ -33,6 +33,8 @@ func describeDuration(_ duration: TimeInterval) -> String {
 //starts and stops tracking for the connect screen: TrackingService connects this device to the server;
 //the watch uses RelayClient, which has the iPhone connect for it
 protocol TrackingControl: AnyObject {
+    //whether the tracking device can use its magnetometer. Not without one (Apple Watch Series 4): it always tracks without it then
+    var magnetometerAvailable: Bool { get }
     func start(ipAdress: String, port: String, magnetometer: Bool, connectUI: ConnectUI)
     func stop()
     //a yaw reset (else a full reset) in SlimeVR
@@ -42,6 +44,7 @@ protocol TrackingControl: AnyObject {
 }
 
 extension TrackingControl {
+    var magnetometerAvailable: Bool { true }
     func volumeButtonsSettingChanged() {}
 }
 
@@ -96,14 +99,20 @@ public class TrackingService: NSObject, CLLocationManagerDelegate, TrackingContr
         self.init(device: StaticHardware(hardware))
     }
 
+    var magnetometerAvailable: Bool {
+        return motion.magnetometerCorrectionAvailable
+    }
+
     func start(ipAdress: String, port: String, magnetometer: Bool, connectUI: ConnectUI) {
         self.connectUI = connectUI
         self.ipAdress = ipAdress
         self.port = port
-        self.magnetometer = magnetometer
+        //without a magnetometer, also for an older watch app that still asks the iPhone for it
+        self.magnetometer = magnetometer && magnetometerAvailable
         if savesSettings {
             self.setDefaults()
         }
+        let magnetometerMissing = magnetometer && !magnetometerAvailable
         let session = beginSession()
         connectUI.setLoading()
         if takeDevice() {
@@ -124,6 +133,9 @@ public class TrackingService: NSObject, CLLocationManagerDelegate, TrackingContr
                 }
                 if client.isConnected {
                     self.logger.addEntry("Connection established")
+                    if magnetometerMissing {        //not before connecting: the first attempt starts a new log
+                        self.logger.addEntry("No magnetometer on this device, tracking without it")
+                    }
                     connectUI.setLocalNetworkAccess(.granted)
                     connectUI.setConnected()
                     self.startStreaming(client: client)
@@ -349,14 +361,24 @@ public class TrackingService: NSObject, CLLocationManagerDelegate, TrackingContr
 
     //SlimeVR or the old owoTrack driver switched the magnetometer. Only a real change restarts the readings
     //(SlimeVR also sends the setting it already has), on the main thread like starting them
-    func toggleMagnetometerUse(use: Bool, by caller: UDPGyroProviderClient) {
+    func toggleMagnetometerUse(use requested: Bool, by caller: UDPGyroProviderClient) {
         guard Thread.isMainThread else {
             DispatchQueue.main.async {
-                self.toggleMagnetometerUse(use: use, by: caller)
+                self.toggleMagnetometerUse(use: requested, by: caller)
             }
             return
         }
-        guard caller === client, use != magnetometer else {
+        guard caller === client else {
+            return
+        }
+        //a device without a magnetometer keeps tracking without it. The old driver's overlay learns that it stays off,
+        //like the owoTrack Android app reports the mode it actually uses (SlimeVR ignores this packet, and its
+        //sensor description already says there's no magnetometer)
+        let use = requested && magnetometerAvailable
+        if use != requested {
+            caller.provideMagnetometerUse(enabled: use)
+        }
+        guard use != magnetometer else {
             return
         }
         magnetometer = use

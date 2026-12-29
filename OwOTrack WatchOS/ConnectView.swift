@@ -207,7 +207,12 @@ private struct SettingsPage: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)        //not broken in two on small watches
                 }
-                .disabled(!model.canEdit)
+                .disabled(!model.canEdit || !model.magnetometerAvailable)
+                if !model.magnetometerAvailable {
+                    Text("This watch has no magnetometer")
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                }
                 Button {
                     showsMagnetometerInfo = true
                 } label: {
@@ -239,6 +244,7 @@ private struct SettingsPage: View {
             InfoText(title: "Magnetometer", paragraphs: [
                 "Turning it off can improve latency and battery life, and avoids problems near magnets. The tracker drifts more around the vertical axis then.",
                 "With SlimeVR, SlimeVR controls it and this switch follows. Allow it in SlimeVR's settings and in the tracker's settings.",
+                "Apple Watch Series 4 has no magnetometer and always tracks without it.",
             ])
         }
     }

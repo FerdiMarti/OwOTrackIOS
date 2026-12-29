@@ -238,6 +238,42 @@ extension OwOTrackTests {
             #expect(server.received(type: 24).map(\.packet.payload) == [[0, 0, 1], [0, 0, 1]])
         }
 
+        //Apple Watch Series 4: asked for the magnetometer, it sent no orientation at all, only the acceleration
+        @Test("a watch without a magnetometer measures without it, whatever its saved setting or SlimeVR say")
+        func watchWithoutMagnetometer() async throws {
+            let server = FakeServer(mode: .slimeVR)
+            defer { server.stop() }
+            let relay = RelaySetup(watchMagnetometer: false)
+            defer { relay.stop() }
+            relay.connect(port: server.port, magnetometer: true)
+            #expect(await waitUntil(5) { relay.watchUI.serverTypes.last == .slimeVR })
+            #expect(relay.watchLog.get().contains("This watch has no magnetometer"))
+            //SlimeVR learns there's none: sensor 0, status ok, IMU unknown, no magnetometer
+            #expect(server.received(type: 15).last?.packet.payload == [0, 1, 0, 0, 0])
+            //SlimeVR switches it on: confirmed, but the watch keeps measuring without it
+            server.send(type: 25, payload: [0, 0, 1, 1])
+            #expect(await waitUntil { server.received(type: 24).count == 1 })
+            await pause(0.3)
+            #expect(relay.watchMotion.startModes == [false])
+            #expect(relay.watchUI.magnetometerToggles.isEmpty)
+            #expect(relay.host?.status.magnetometer == false)
+        }
+
+        @Test("an older watch app without a magnetometer that still asks for it: the iPhone has it measure without")
+        func olderWatchAppWithoutMagnetometer() async throws {
+            let server = FakeServer(mode: .slimeVR)
+            defer { server.stop() }
+            let relay = RelaySetup()
+            defer { relay.stop() }
+            relay.link.watch.send(.start(RelayStart(address: "127.0.0.1", port: String(server.port), magnetometer: true,
+                                                    mac: FakeWatchHardware.mac, magnetometerAvailable: false)))
+            #expect(await waitUntil(5) { relay.host?.status.state == .connected })
+            #expect(await waitUntil { relay.link.phone.sentMessages.contains(.magnetometer(false)) })
+            #expect(!relay.link.phone.sentMessages.contains(.magnetometer(true)))
+            #expect(relay.host?.status.magnetometer == false)
+            #expect(relay.host?.logger.get().contains("No magnetometer on this device") == true)
+        }
+
         @Test("connecting fails for the watch: the iPhone ends the session with the reason, and the next Connect works")
         func failedConnect() async throws {
             let server = FakeServer(mode: .slimeVR)

@@ -280,7 +280,7 @@ struct MainView: View {
             }
             HStack(spacing: 12) {
                 Toggle("Magnetometer", isOn: $model.useMagnetometer)
-                    .disabled(!model.canEdit)
+                    .disabled(!model.canEdit || !model.magnetometerAvailable)      //the sensor list shows it's missing
                 InfoButton(subject: "the magnetometer") { sheet = .info(.magnetometer) }
             }
             DisclosureGroup("Advanced") {
